@@ -1,0 +1,473 @@
+# Image-to-SVG Telegram Bot — Implementation Plan
+
+Telegram bot foydalanuvchilardan PNG/JPG/WebP rasm qabul qiladi va SVG formatga o'tkazadi. 4 ta sifat rejimi mavjud: **Fast**, **High Quality**, **Logo**, **Gradient Premium**. Bot natija sifatida SVG file, PNG preview, ZIP package va conversion settings qaytaradi.
+
+## Texnologiya Stack
+
+| Layer | Texnologiya |
+|---|---|
+| Bot | Python 3.12, aiogram 3.x |
+| API | FastAPI (admin panel + webhook) |
+| Task Queue | Celery + Redis |
+| Database | PostgreSQL + SQLAlchemy 2.0 (async) + Alembic |
+| Image Processing | Pillow, OpenCV, VTracer, SVGO (Node.js CLI) |
+| Containerization | Docker + docker-compose |
+| Payment | Telegram Stars (XTR) |
+
+---
+
+## Project Structure
+
+```
+bot-tg/
+├── docker-compose.yml
+├── Dockerfile
+├── Dockerfile.worker
+├── .env.example
+├── .env
+├── requirements.txt
+├── alembic.ini
+├── alembic/
+│   ├── env.py
+│   └── versions/
+├── app/
+│   ├── __init__.py
+│   ├── main.py                  # Bot entry point (polling/webhook)
+│   ├── config.py                # Pydantic settings
+│   ├── bot.py                   # Bot + Dispatcher init
+│   │
+│   ├── handlers/                # Aiogram routers
+│   │   ├── __init__.py
+│   │   ├── start.py             # /start, /help
+│   │   ├── convert.py           # Image upload + mode selection
+│   │   ├── history.py           # /history — conversion history
+│   │   ├── settings.py          # /settings — user preferences
+│   │   ├── payment.py           # /premium, Stars payment
+│   │   ├── admin.py             # Admin commands
+│   │   └── errors.py            # Global error handler
+│   │
+│   ├── keyboards/               # Inline / Reply keyboards
+│   │   ├── __init__.py
+│   │   ├── convert_kb.py
+│   │   ├── history_kb.py
+│   │   └── payment_kb.py
+│   │
+│   ├── states/                  # FSM states
+│   │   ├── __init__.py
+│   │   └── convert_state.py
+│   │
+│   ├── middlewares/
+│   │   ├── __init__.py
+│   │   ├── throttling.py        # Anti-spam
+│   │   ├── user_middleware.py    # Auto-register user
+│   │   └── limit_middleware.py   # Check daily limits
+│   │
+│   ├── services/                # Business logic
+│   │   ├── __init__.py
+│   │   ├── converter.py         # Core conversion logic
+│   │   ├── file_manager.py      # File I/O, cleanup
+│   │   ├── user_service.py      # User CRUD, limits
+│   │   └── payment_service.py   # Payment processing
+│   │
+│   ├── workers/                 # Celery tasks
+│   │   ├── __init__.py
+│   │   ├── celery_app.py        # Celery configuration
+│   │   ├── convert_task.py      # Conversion task
+│   │   └── cleanup_task.py      # Scheduled file cleanup
+│   │
+│   ├── database/
+│   │   ├── __init__.py
+│   │   ├── engine.py            # AsyncEngine + sessionmaker
+│   │   ├── models.py            # SQLAlchemy models
+│   │   └── repositories/
+│   │       ├── __init__.py
+│   │       ├── user_repo.py
+│   │       ├── conversion_repo.py
+│   │       └── payment_repo.py
+│   │
+│   ├── api/                     # FastAPI admin panel
+│   │   ├── __init__.py
+│   │   ├── app.py               # FastAPI app init
+│   │   ├── routes/
+│   │   │   ├── admin.py         # Admin endpoints
+│   │   │   ├── stats.py         # Statistics
+│   │   │   └── webhook.py       # Telegram webhook
+│   │   ├── templates/           # Jinja2 admin templates
+│   │   │   ├── base.html
+│   │   │   ├── dashboard.html
+│   │   │   ├── users.html
+│   │   │   └── conversions.html
+│   │   └── static/              # CSS/JS for admin
+│   │       ├── admin.css
+│   │       └── admin.js
+│   │
+│   └── utils/
+│       ├── __init__.py
+│       ├── svg_optimizer.py     # SVGO wrapper
+│       └── image_helpers.py     # Image preprocessing
+│
+├── media/                       # Temporary file storage
+│   ├── uploads/
+│   ├── results/
+│   └── previews/
+│
+└── tests/
+    ├── test_converter.py
+    ├── test_handlers.py
+    └── test_tasks.py
+```
+
+---
+
+## User Review Required
+
+> [!IMPORTANT]
+> **Bot Token** — Telegram bot tokenni @BotFather dan olishingiz va `.env` faylga qo'shishingiz kerak.
+
+> [!IMPORTANT]
+> **Payment (Telegram Stars)** — Digital goods uchun Telegram Stars ishlatiladi (`currency=XTR`, `provider_token=""`). BotFather dan "Payments" ni yoqish kerak.
+
+> [!WARNING]
+> **SVGO** — Node.js talab qiladi. Docker image'da `node` va `svgo` npm paketi o'rnatiladi. Agar SVGO kerak bo'lmasa, faqat VTracer natijasi ishlatiladi.
+
+> [!WARNING]
+> **File Storage** — Hozircha local `media/` papkada saqlanadi. Production uchun S3/MinIO ga ko'chirish mumkin.
+
+---
+
+## Open Questions
+
+> [!IMPORTANT]
+> 1. **Bot token bormi?** `.env` ga qo'shish uchun tayyor tokeningiz bormi?
+> 2. **PostgreSQL** — Lokal PostgreSQL o'rnatilganmi yoki faqat Docker orqali ishlatmoqchimisiz?
+> 3. **Admin login** — Admin panel uchun qanday autentifikatsiya kerak? (Telegram user ID yoki login/password?)
+> 4. **Premium narxi** — Telegram Stars da narx qancha bo'lishi kerak? (masalan, 50 Stars = 1 premium conversion)
+> 5. **Daily limit** — Free userlar uchun kuniga nechta conversion ruxsat beriladi? (masalan, 5 ta/kun)
+> 6. **Gradient Premium** — Bu rejim faqat to'lov qilganlar uchunmi?
+
+---
+
+## Proposed Changes
+
+### 1. Docker & Infrastructure
+
+#### [NEW] docker-compose.yml
+5 ta service: `bot`, `worker`, `api`, `redis`, `postgres`. Volume'lar: `pgdata`, `media`.
+
+#### [NEW] Dockerfile
+Python 3.12-slim + Node.js 20 (SVGO uchun). System deps: `libgl1`, `libglib2.0-0` (OpenCV uchun).
+
+#### [NEW] Dockerfile.worker
+Celery worker uchun alohida image (same base, different CMD).
+
+#### [NEW] .env.example
+```env
+BOT_TOKEN=
+DATABASE_URL=postgresql+asyncpg://bot:password@postgres:5432/svg_bot
+REDIS_URL=redis://redis:6379/0
+ADMIN_IDS=123456789,987654321
+DAILY_FREE_LIMIT=5
+PREMIUM_PRICE_STARS=50
+```
+
+---
+
+### 2. Configuration & Entry Point
+
+#### [NEW] [config.py](file:///c:/Users/user/bot%20tg/app/config.py)
+Pydantic `BaseSettings` bilan `.env` fayldan konfiguratsiya yuklash.
+```python
+class Settings(BaseSettings):
+    bot_token: str
+    database_url: str
+    redis_url: str
+    admin_ids: list[int]
+    daily_free_limit: int = 5
+    premium_price_stars: int = 50
+    media_dir: Path = Path("media")
+```
+
+#### [NEW] [main.py](file:///c:/Users/user/bot%20tg/app/main.py)
+Bot va FastAPI ni birga ishga tushirish. `asyncio` bilan polling yoki webhook mode.
+
+#### [NEW] [bot.py](file:///c:/Users/user/bot%20tg/app/bot.py)
+`Bot`, `Dispatcher` yaratish, barcha routerlarni register qilish, middlewarelarni ulash.
+
+---
+
+### 3. Database Layer
+
+#### [NEW] [models.py](file:///c:/Users/user/bot%20tg/app/database/models.py)
+
+**User modeli:**
+```python
+class User(Base):
+    id: int (PK)
+    telegram_id: int (unique)
+    username: str | None
+    full_name: str
+    is_premium: bool = False
+    premium_until: datetime | None
+    daily_count: int = 0
+    daily_reset: date
+    created_at: datetime
+```
+
+**Conversion modeli:**
+```python
+class Conversion(Base):
+    id: int (PK)
+    user_id: FK -> User
+    original_filename: str
+    original_format: str  # png/jpg/webp
+    mode: str  # fast/high_quality/logo/gradient
+    svg_path: str
+    preview_path: str
+    zip_path: str
+    file_size_original: int
+    file_size_svg: int
+    processing_time: float  # seconds
+    status: str  # pending/processing/done/failed
+    error_message: str | None
+    created_at: datetime
+```
+
+**Payment modeli:**
+```python
+class Payment(Base):
+    id: int (PK)
+    user_id: FK -> User
+    telegram_payment_charge_id: str (unique)
+    amount_stars: int
+    payload: str
+    status: str
+    created_at: datetime
+```
+
+#### [NEW] [engine.py](file:///c:/Users/user/bot%20tg/app/database/engine.py)
+`create_async_engine`, `async_sessionmaker` konfiguratsiyasi.
+
+#### [NEW] Repositories (`user_repo.py`, `conversion_repo.py`, `payment_repo.py`)
+CRUD operatsiyalari. Repository pattern.
+
+#### [NEW] Alembic migration setup
+`alembic init`, `env.py` konfiguratsiyasi async engine uchun.
+
+---
+
+### 4. Image Conversion Engine (Core)
+
+#### [NEW] [converter.py](file:///c:/Users/user/bot%20tg/app/services/converter.py)
+
+4 ta conversion mode:
+
+| Mode | VTracer Settings | Description |
+|---|---|---|
+| **Fast** | `filter_speckle=10, color_precision=4, mode="polygon"` | Tez, past sifat, kichik hajm |
+| **High Quality** | `filter_speckle=2, color_precision=8, mode="spline", corner_threshold=30` | Sekin, yuqori sifat |
+| **Logo** | `colormode="color", hierarchical="cutout", filter_speckle=4, color_precision=6` | Logo/icon uchun optimallashtirilgan |
+| **Gradient Premium** | `filter_speckle=1, color_precision=10, mode="spline", path_precision=5` | Eng yuqori sifat, gradient saqlanadi |
+
+**Conversion pipeline:**
+```
+Input Image → Pillow preprocessing (resize if > 4096px, convert to RGBA)
+    → OpenCV noise reduction (optional, for high_quality/gradient)
+    → VTracer vectorization
+    → SVGO optimization (optional)
+    → SVG output
+    → Pillow/cairosvg PNG preview generation
+    → ZIP packaging (SVG + PNG + settings.json)
+```
+
+#### [NEW] [svg_optimizer.py](file:///c:/Users/user/bot%20tg/app/utils/svg_optimizer.py)
+SVGO ni `subprocess` orqali chaqirish. Fallback: SVGO yo'q bo'lsa, raw SVG qaytarish.
+
+#### [NEW] [image_helpers.py](file:///c:/Users/user/bot%20tg/app/utils/image_helpers.py)
+- `preprocess_image()` — resize, format convert
+- `generate_preview()` — SVG → PNG preview
+- `create_zip_package()` — SVG + PNG + settings.json ni ZIP qilish
+
+---
+
+### 5. Celery Worker
+
+#### [NEW] [celery_app.py](file:///c:/Users/user/bot%20tg/app/workers/celery_app.py)
+```python
+celery = Celery("svg_bot", broker=settings.redis_url, backend=settings.redis_url)
+celery.conf.update(
+    task_serializer="json",
+    result_expires=3600,
+    task_soft_time_limit=120,
+    task_time_limit=180,
+)
+```
+
+#### [NEW] [convert_task.py](file:///c:/Users/user/bot%20tg/app/workers/convert_task.py)
+```python
+@celery.task(bind=True, max_retries=2)
+def convert_image_task(self, conversion_id, input_path, mode, user_id):
+    # 1. Load image
+    # 2. Preprocess
+    # 3. VTracer convert
+    # 4. SVGO optimize
+    # 5. Generate preview
+    # 6. Create ZIP
+    # 7. Update DB status
+    # 8. Send result via bot API
+```
+
+#### [NEW] [cleanup_task.py](file:///c:/Users/user/bot%20tg/app/workers/cleanup_task.py)
+Celery Beat bilan har 1 soatda 24 soatdan eski fayllarni o'chirish. Kunlik limitni reset qilish.
+
+---
+
+### 6. Bot Handlers
+
+#### [NEW] [start.py](file:///c:/Users/user/bot%20tg/app/handlers/start.py)
+- `/start` — Salomlashish, bot haqida ma'lumot
+- `/help` — Buyruqlar ro'yxati
+
+#### [NEW] [convert.py](file:///c:/Users/user/bot%20tg/app/handlers/convert.py)
+**Flow:**
+1. User rasm yuboradi (PNG/JPG/WebP)
+2. Bot mode tanlash uchun inline keyboard ko'rsatadi:
+   ```
+   [⚡ Fast]  [🎯 High Quality]
+   [🏷 Logo]  [💎 Gradient Premium 🔒]
+   ```
+3. User mode tanlaydi → Celery task yaratiladi
+4. Bot "⏳ Converting..." xabari yuboradi
+5. Task tugagach, bot natijani yuboradi:
+   - SVG fayl (document)
+   - PNG preview (photo)
+   - ZIP package (document)
+   - Conversion info (text)
+
+#### [NEW] [history.py](file:///c:/Users/user/bot%20tg/app/handlers/history.py)
+- `/history` — Oxirgi 10 ta conversion pagination bilan
+
+#### [NEW] [payment.py](file:///c:/Users/user/bot%20tg/app/handlers/payment.py)
+- `/premium` — Premium sotib olish
+- Telegram Stars invoice yaratish (`currency=XTR`, `provider_token=""`)
+- `pre_checkout_query` handler
+- `successful_payment` handler → User statusni premium qilish
+
+#### [NEW] [admin.py](file:///c:/Users/user/bot%20tg/app/handlers/admin.py)
+- `/stats` — Bot statistikasi (total users, conversions, etc.)
+- `/broadcast` — Barcha userlarga xabar yuborish
+- `/ban`, `/unban` — User boshqaruvi
+
+#### [NEW] [errors.py](file:///c:/Users/user/bot%20tg/app/handlers/errors.py)
+Global error handler — barcha xatolarni ushlab, foydalanuvchiga chiroyli xabar yuborish.
+
+---
+
+### 7. Middlewares
+
+#### [NEW] [throttling.py](file:///c:/Users/user/bot%20tg/app/middlewares/throttling.py)
+Redis-based throttling. 1 sekund ichida 1 dan ortiq request ni bloklash.
+
+#### [NEW] [user_middleware.py](file:///c:/Users/user/bot%20tg/app/middlewares/user_middleware.py)
+Har bir request da user ni DB da tekshirish/yaratish. `data["user"]` ga qo'shish.
+
+#### [NEW] [limit_middleware.py](file:///c:/Users/user/bot%20tg/app/middlewares/limit_middleware.py)
+Free user uchun kunlik limit tekshirish. Limit tugasa, premium taklif qilish.
+
+---
+
+### 8. Keyboards
+
+#### [NEW] [convert_kb.py](file:///c:/Users/user/bot%20tg/app/keyboards/convert_kb.py)
+Mode tanlash inline keyboard. Premium user bo'lmasa, "Gradient Premium" tugmasi 🔒 bilan.
+
+#### [NEW] [payment_kb.py](file:///c:/Users/user/bot%20tg/app/keyboards/payment_kb.py)
+Premium sotib olish tugmasi va narx ko'rsatish.
+
+#### [NEW] [history_kb.py](file:///c:/Users/user/bot%20tg/app/keyboards/history_kb.py)
+Pagination tugmalari (⬅️ ➡️).
+
+---
+
+### 9. FastAPI Admin Panel
+
+#### [NEW] [app.py](file:///c:/Users/user/bot%20tg/app/api/app.py)
+FastAPI app. Jinja2 templates, static files, CORS.
+
+#### [NEW] Admin routes (`admin.py`, `stats.py`)
+- `GET /admin/` — Dashboard (total users, conversions, revenue)
+- `GET /admin/users` — User list + search
+- `GET /admin/conversions` — Conversion history
+- `POST /admin/users/{id}/ban` — Ban user
+- `GET /admin/stats` — JSON API for charts
+
+#### [NEW] Admin templates (`base.html`, `dashboard.html`, `users.html`, `conversions.html`)
+Modern dark-theme admin panel. Charts (Chart.js), tables, search.
+
+#### [NEW] Webhook route
+`POST /webhook` — Telegram webhook qabul qilish (production uchun).
+
+---
+
+### 10. FSM States
+
+#### [NEW] [convert_state.py](file:///c:/Users/user/bot%20tg/app/states/convert_state.py)
+```python
+class ConvertState(StatesGroup):
+    waiting_for_image = State()
+    choosing_mode = State()
+    processing = State()
+```
+
+---
+
+## Implementation Order
+
+```mermaid
+graph TD
+    A[1. Docker + Config] --> B[2. Database + Models]
+    B --> C[3. Converter Engine]
+    C --> D[4. Celery Workers]
+    D --> E[5. Bot Handlers - Basic]
+    E --> F[6. Middlewares]
+    F --> G[7. Keyboards + FSM]
+    G --> H[8. Payment Integration]
+    H --> I[9. Admin Panel]
+    I --> J[10. File Cleanup + Polish]
+```
+
+**Phase 1 — Core (bugun):**
+1. Docker + Config setup
+2. Database models + Alembic
+3. Conversion engine (VTracer + Pillow)
+4. Celery task
+
+**Phase 2 — Bot (keyingi):**
+5. Bot handlers (start, convert, history)
+6. Middlewares (throttling, user, limit)
+7. Keyboards + FSM
+
+**Phase 3 — Premium + Admin:**
+8. Telegram Stars payment
+9. FastAPI admin panel
+10. File cleanup, error handling, polish
+
+---
+
+## Verification Plan
+
+### Automated Tests
+```bash
+# Unit tests
+docker-compose exec bot pytest tests/ -v
+
+# Test conversion directly
+docker-compose exec bot python -c "from app.services.converter import convert_image; convert_image('test.png', 'fast')"
+```
+
+### Manual Verification
+1. Botga rasm yuborish → SVG, PNG preview, ZIP olish
+2. 4 ta mode ni test qilish
+3. `/premium` → Stars bilan to'lov
+4. Admin panelni browser da tekshirish (`http://localhost:8000/admin/`)
+5. Kunlik limitni test qilish (5 ta free conversion)
+6. File cleanup ishlashini tekshirish

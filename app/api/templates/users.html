@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}Foydalanuvchilar{% endblock %}
+{% block header %}Foydalanuvchilar{% endblock %}
+
+{% block content %}
+<div class="bg-dark-card border border-dark-border rounded-2xl overflow-hidden shadow-sm">
+    <div class="px-6 py-4 border-b border-dark-border flex justify-between items-center">
+        <h2 class="text-lg font-semibold text-white">Barcha foydalanuvchilar</h2>
+    </div>
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+            <thead class="bg-white/5 text-gray-400">
+                <tr>
+                    <th class="px-6 py-3 font-medium">ID</th>
+                    <th class="px-6 py-3 font-medium">Telegram ID</th>
+                    <th class="px-6 py-3 font-medium">Ism / Username</th>
+                    <th class="px-6 py-3 font-medium">Status</th>
+                    <th class="px-6 py-3 font-medium">Kunlik Limit</th>
+                    <th class="px-6 py-3 font-medium">Qo'shilgan sana</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-dark-border">
+                {% for user in users %}
+                <tr class="hover:bg-white/[0.02] transition-colors">
+                    <td class="px-6 py-4">{{ user.id }}</td>
+                    <td class="px-6 py-4 font-mono">{{ user.telegram_id }}</td>
+                    <td class="px-6 py-4">
+                        <div class="font-medium text-white">{{ user.full_name }}</div>
+                        {% if user.username %}
+                        <div class="text-gray-400 text-xs">@{{ user.username }}</div>
+                        {% endif %}
+                    </td>
+                    <td class="px-6 py-4">
+                        {% if user.is_premium %}
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-gradient-to-r from-amber-500/10 to-orange-500/10 border border-amber-500/20 text-amber-400 rounded-md text-xs font-medium">
+                            💎 Premium
+                        </span>
+                        {% else %}
+                        <span class="inline-flex items-center px-2.5 py-1 bg-gray-500/10 border border-gray-500/20 text-gray-400 rounded-md text-xs font-medium">
+                            Free
+                        </span>
+                        {% endif %}
+                    </td>
+                    <td class="px-6 py-4">{{ user.daily_count }}</td>
+                    <td class="px-6 py-4 text-gray-400">{{ user.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="px-6 py-8 text-center text-gray-500">Hozircha ma'lumot yo'q</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Admin Panel{% endblock %} - SVG Bot</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        dark: {
+                            bg: '#0f172a',
+                            card: '#1e293b',
+                            border: '#334155'
+                        },
+                        primary: {
+                            500: '#3b82f6',
+                            600: '#2563eb'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="/static/admin.css">
+</head>
+<body class="bg-dark-bg text-gray-200 min-h-screen font-sans antialiased selection:bg-primary-500 selection:text-white">
+
+    <div class="flex h-screen overflow-hidden">
+        
+        <!-- Sidebar -->
+        <aside class="w-64 bg-dark-card border-r border-dark-border flex flex-col">
+            <div class="h-16 flex items-center px-6 border-b border-dark-border">
+                <div class="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-emerald-400">
+                    SVG Bot Admin
+                </div>
+            </div>
+            <nav class="flex-1 p-4 space-y-2">
+                <a href="/admin" class="flex items-center gap-3 px-4 py-2.5 rounded-lg hover:bg-white/5 transition-colors {% if request.url.path == '/admin' or request.url.path == '/admin/' %}bg-white/10 text-white{% endif %}">
+                    Dashboard
+                </a>
+                <a href="/admin/users" class="flex items-center gap-3 px-4 py-2.5 rounded-lg hover:bg-white/5 transition-colors {% if request.url.path.startswith('/admin/users') %}bg-white/10 text-white{% endif %}">
+                    Foydalanuvchilar
+                </a>
+                <a href="/admin/conversions" class="flex items-center gap-3 px-4 py-2.5 rounded-lg hover:bg-white/5 transition-colors {% if request.url.path.startswith('/admin/conversions') %}bg-white/10 text-white{% endif %}">
+                    Konversiyalar
+                </a>
+            </nav>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="flex-1 overflow-y-auto bg-dark-bg">
+            <header class="h-16 flex items-center px-8 border-b border-dark-border bg-dark-card/50 backdrop-blur sticky top-0 z-10">
+                <h1 class="text-xl font-semibold text-white">{% block header %}Dashboard{% endblock %}</h1>
+            </header>
+            <div class="p-8 max-w-7xl mx-auto">
+                {% block content %}{% endblock %}
+            </div>
+        </main>
+        
+    </div>
+
+</body>
+</html>
